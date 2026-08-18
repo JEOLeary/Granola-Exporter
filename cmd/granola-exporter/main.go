@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -11,9 +13,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/granola-exporter/granola-backup/internal/api"
-	"github.com/granola-exporter/granola-backup/internal/cdp"
-	"github.com/granola-exporter/granola-backup/internal/output"
+	"gopkg.in/natefinch/lumberjack.v2"
+	"github.com/granola-exporter/granola-exporter/internal/api"
+	"github.com/granola-exporter/granola-exporter/internal/cdp"
+	"github.com/granola-exporter/granola-exporter/internal/output"
 )
 
 type refreshTokenFile struct {
@@ -38,10 +41,34 @@ func main() {
 	debug := flag.Bool("debug", boolVal(cfg.Debug, false), "Enable debug logging")
 	exportAll := flag.Bool("export-all", false, "Export all meetings, ignoring last-export manifest")
 	exclude := flag.String("exclude", strVal(cfg.Exclude, ""), "Comma-separated folder names to exclude (e.g. \"Personal,Brag Docs\")")
-	refreshTokenFile := flag.String("refresh-token-file", strVal(cfg.RefreshTokenFile, ""), "Path to refresh_token.json from granola-backup -extract-token-only (skips all fallback methods)")
+	refreshTokenFile := flag.String("refresh-token-file", strVal(cfg.RefreshTokenFile, ""), "Path to refresh_token.json from granola-exporter -extract-token-only (skips all fallback methods)")
 	extractTokenOnly := flag.String("extract-token-only", "", "Extract refresh_token.json and exit (no export)")
-	flag.String("config", "", "Path to config file (default: granola-backup.yaml/yml in current dir)")
+
+	// logfile with rotation
+	logFile := flag.String("log-file", strVal(cfg.LogFile, ""), "Path to logfile (optional)")
+	logMaxSize := flag.Int("log-max-size", intVal(cfg.LogMaxSize, 10), "Max logfile size in MB before rotation")
+	logMaxBackups := flag.Int("log-max-backups", intVal(cfg.LogMaxBackups, 5), "Max number of old log files to retain")
+	logMaxAge := flag.Int("log-max-age", intVal(cfg.LogMaxAge, 30), "Max age in days to retain old log files")
+	logCompress := flag.Bool("log-compress", boolVal(cfg.LogCompress, true), "Compress rotated log files")
+
+	flag.String("config", "", "Path to config file (default: granola-exporter.yaml/yml in current dir)")
 	flag.Parse()
+
+	// configure logger if requested
+	if *logFile != "" {
+		lj := &lumberjack.Logger{
+			Filename:   *logFile,
+			MaxSize:    *logMaxSize,
+			MaxBackups: *logMaxBackups,
+			MaxAge:     *logMaxAge,
+			Compress:   *logCompress,
+		}
+		mw := io.MultiWriter(os.Stderr, lj)
+		log.SetOutput(mw)
+		log.SetFlags(log.LstdFlags | log.Lmicroseconds)
+	} else {
+		log.SetOutput(os.Stderr)
+	}
 
 	var excludeList []string
 	if *exclude != "" {
@@ -205,7 +232,7 @@ func processDocs(docs []api.APIDocument, listMapping map[string][]api.ListInfo, 
 			lists := listMapping[doc.ID]
 			if isExcluded(lists, exclude) {
 				if debug {
-					fmt.Printf("  [debug] %s: excluded by folder filter\n", doc.ID[:8])
+					log.Printf("  [debug] %s: excluded by folder filter\n", doc.ID[:8])
 				}
 				continue
 			}
@@ -240,32 +267,32 @@ func processDocs(docs []api.APIDocument, listMapping map[string][]api.ListInfo, 
 			if notes == "" {
 				if debug {
 					notesPresent := doc.Notes != nil && string(doc.Notes) != "null" && len(doc.Notes) > 0
-					fmt.Printf("  [debug] %s: notes empty. NotesMarkdown=%v NotesPlain=%v Notes=%v LastViewedPanel=%v\n",
-						doc.ID[:8],
-						doc.NotesMarkdown != nil && *doc.NotesMarkdown != "",
-						doc.NotesPlain != nil && *doc.NotesPlain != "",
-						notesPresent,
-						doc.LastViewedPanel != nil)
+						log.Printf("  [debug] %s: notes empty. NotesMarkdown=%v NotesPlain=%v Notes=%v LastViewedPanel=%v\n",
+							doc.ID[:8],
+							doc.NotesMarkdown != nil && *doc.NotesMarkdown != "",
+							doc.NotesPlain != nil && *doc.NotesPlain != "",
+							notesPresent,
+							doc.LastViewedPanel != nil)
 					if notesPresent {
 						raw := string(doc.Notes)
 						if len(raw) > 500 {
 							raw = raw[:500]
 						}
-						fmt.Printf("  [debug] %s: Notes raw (first 500 chars): %s\n", doc.ID[:8], raw)
+						log.Printf("  [debug] %s: Notes raw (first 500 chars): %s\n", doc.ID[:8], raw)
 					}
 					if doc.LastViewedPanel != nil && doc.LastViewedPanel.Content != nil {
 						raw := string(doc.LastViewedPanel.Content)
 						if len(raw) > 500 {
 							raw = raw[:500]
 						}
-						fmt.Printf("  [debug] %s: LastViewedPanel.Content raw (first 500 chars): %s\n", doc.ID[:8], raw)
+						log.Printf("  [debug] %s: LastViewedPanel.Content raw (first 500 chars): %s\n", doc.ID[:8], raw)
 					}
 				}
 				detail, err := api.FetchDocumentDetail(token, doc.ID)
 				if err == nil && detail != nil {
 					notes = api.ExtractNotes(detail)
 					if notes != "" && debug {
-						fmt.Printf("  [debug] %s: notes recovered from /v1/get-document\n", doc.ID[:8])
+						log.Printf("  [debug] %s: notes recovered from /v1/get-document\n", doc.ID[:8])
 					}
 				}
 			}

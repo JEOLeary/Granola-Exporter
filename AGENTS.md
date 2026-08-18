@@ -2,18 +2,18 @@
 
 ## Entrypoint
 
-`cmd/granola-backup/main.go` — CLI flag parsing, fallback orchestration. Config at `cmd/granola-backup/config.go` (YAML).
+`cmd/granola-exporter/main.go` — CLI flag parsing, fallback orchestration. Config at `cmd/granola-exporter/config.go` (YAML).
 
 ## Build
 
 ```powershell
 # Windows
-go build -o bin\granola-backup.exe .\cmd\granola-backup
+go build -o bin\granola-exporter.exe .\cmd\granola-exporter
 # macOS/Linux
-go build -o bin/granola-backup ./cmd/granola-backup
+go build -o bin/granola-exporter ./cmd/granola-exporter
 # Cross-compile (from any OS):
-GOOS=linux GOARCH=amd64 go build -o bin/granola-backup-linux ./cmd/granola-backup
-GOOS=darwin GOARCH=amd64 go build -o bin/granola-backup-darwin ./cmd/granola-backup
+GOOS=linux GOARCH=amd64 go build -o bin/granola-exporter-linux ./cmd/granola-exporter
+GOOS=darwin GOARCH=amd64 go build -o bin/granola-exporter-darwin ./cmd/granola-exporter
 # Docker
 docker compose build
 ```
@@ -31,12 +31,12 @@ Tests use `httptest.NewServer` for HTTP mocking. No external services needed. No
 
 ## Module
 
-`github.com/granola-exporter/granola-backup` — Go 1.24.5. Two external deps: `gorilla/websocket` (CDP), `gopkg.in/yaml.v3` (config).
+`github.com/granola-exporter/granola-exporter` — Go 1.24.5. Two external deps: `gorilla/websocket` (CDP), `gopkg.in/yaml.v3` (config).
 
 ## Packages
 
 ```
-cmd/granola-backup/          CLI entry point, flag parsing, fallback chain
+cmd/granola-exporter/          CLI entry point, flag parsing, fallback chain
 internal/
   api/                       Granola Private REST API client (WorkOS refresh, ProseMirror→MD)
   cdp/                       Chrome DevTools Protocol token extraction (launches Granola with --remote-debugging-port)
@@ -55,7 +55,7 @@ internal/
 | `-export-all` | `false` | Ignores manifest, implies `-overwrite`. |
 | `-refresh-token-file` | `""` | Skips all credential fallback, uses WorkOS refresh directly. |
 | `-extract-token-only` | `""` | Writes `refresh_token.json` and exits (must run on Granola machine). |
-| `-config` | `granola-backup.yaml` | Searches `granola-backup.yaml` then `granola-backup.yml` in CWD. |
+| `-config` | `granola-exporter.yaml` | Searches `granola-exporter.yaml` then `granola-exporter.yml` in CWD. |
 | `-exclude` | `""` | Comma-separated folder names, case-insensitive matching. |
 
 ## Fallback chain
@@ -66,7 +66,7 @@ internal/
 
 ## Config file
 
-`granola-backup.yaml` in CWD (or `-config` flag). CLI flags override YAML values.
+`granola-exporter.yaml` in CWD (or `-config` flag). CLI flags override YAML values.
 
 ## Platform specifics
 

@@ -41,18 +41,18 @@ The MCP tools below serve pre-verified docs, symbols, history, and health from t
 **Compose them:** low-confidence `get_answer` → Read `best_guesses[0].file`; `get_context` shows `hotspot: true` → `get_risk` before editing; `decision_records` titles → `get_why(targets=[...])`; PR review → `get_risk(targets, changed_files)` and read `directive` first. A `tombstone` error means the file moved — follow `successor_paths`.
 
 ### Entry points
-- `cmd/granola-backup/main.go`
+- `cmd/granola-exporter/main.go`
 
 ### Files that need care (bug-fix history first, then churn — check `get_risk` before editing)
 - `internal/cdp/cdp.go` — 4 commits/90d
-- `cmd/granola-backup/main.go` — 6 commits/90d
+- `cmd/granola-exporter/main.go` — 6 commits/90d
 
 ### Code health
-Three co-equal signals: defect risk 7.59/10 avg, hotspot health 4.52/10 (stable), worst `cmd/granola-backup/main.go` at 3.3/10 · maintainability 8.1/10 · performance risk 18 open static I/O-in-loop / N+1 findings. Detail: `get_health()`.
+Three co-equal signals: defect risk 7.59/10 avg, hotspot health 4.52/10 (stable), worst `cmd/granola-exporter/main.go` at 3.3/10 · maintainability 8.1/10 · performance risk 18 open static I/O-in-loop / N+1 findings. Detail: `get_health()`.
 
 Critical files:
 - `internal/cdp/cdp.go` — complex method (FetchToken) — impact −1.1
-- `cmd/granola-backup/main.go` — complex method (processDocs) — impact −0.6
+- `cmd/granola-exporter/main.go` — complex method (processDocs) — impact −0.6
 - `internal/api/api.go` — brain method (pmNodeToMD) — impact −0.4
 
 <!-- REPOWISE:END -->

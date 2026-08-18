@@ -6,39 +6,39 @@ Export meeting notes and transcripts from [Granola.ai](https://granola.ai) to lo
 
 ```console
 # Windows
-go build -o bin\granola-backup.exe .\cmd\granola-backup
+go build -o bin\granola-exporter.exe .\cmd\granola-exporter
 
 # macOS / Linux
-go build -o bin/granola-backup ./cmd/granola-backup
+go build -o bin/granola-exporter ./cmd/granola-exporter
 
 # Cross-compile (from any OS):
-GOOS=linux GOARCH=amd64 go build -o bin/granola-backup-linux ./cmd/granola-backup
-GOOS=darwin GOARCH=amd64 go build -o bin/granola-backup-darwin ./cmd/granola-backup
+GOOS=linux GOARCH=amd64 go build -o bin/granola-exporter-linux ./cmd/granola-exporter
+GOOS=darwin GOARCH=amd64 go build -o bin/granola-exporter-darwin ./cmd/granola-exporter
 ```
 
 ## Quick Start
 
 ```console
 # On a machine with Granola installed (incremental since last export):
-granola-backup
+granola-exporter
 
 # Export all meetings (ignore manifest, overwrite existing):
-granola-backup -export-all
+granola-exporter -export-all
 
 # Export on a machine without Granola (uses a pre-extracted refresh token):
-granola-backup -refresh-token-file refresh_token.json
+granola-exporter -refresh-token-file refresh_token.json
 
 # Extract a refresh token from a Granola install for use on another machine:
-granola-backup -extract-token-only refresh_token.json
+granola-exporter -extract-token-only refresh_token.json
 
 # Export meetings from a specific date range (30 days starting 01/01/2026):
-granola-backup -since 2026-01-01 -days 30
+granola-exporter -since 2026-01-01 -days 30
 
 # Output to a custom location:
-granola-backup -output ~/Documents/Meetings
+granola-exporter -output ~/Documents/Meetings
 
 # Exclude meetings from specific folders:
-granola-backup -exclude "Personal,Brag Docs"
+granola-exporter -exclude "Personal,Brag Docs"
 ```
 
 ## Two-Machine Workflow
@@ -48,14 +48,14 @@ Extract a long-lived refresh token from a machine with Granola, then export meet
 ### Step 1: Extract (on a machine with Granola)
 
 ```console
-granola-backup -extract-token-only refresh_token.json
+granola-exporter -extract-token-only refresh_token.json
 ```
 
 This produces `refresh_token.json` containing `refresh_token` and `client_id`. It uses the same credential extraction as the main export (encrypted file → Windows Credential Manager), writes the token file, and exits without exporting. The tool decrypts `supabase.json.enc` from `%APPDATA%\Granola\` using the Chromium keychain (Local State DPAPI → storage.dek AES-GCM).
 
 **Must run on the actual machine with Granola installed.** The decryption process uses DPAPI, which is machine-bound — the `os_crypt.encrypted_key` in `Local State` can only be decrypted on the same hardware + Windows user account that created it. Copying the files to another machine and pointing `--file` at a UNC path will fail at the DPAPI step.
 
-Remote execution of `granola-backup -extract-token-only` is possible via PowerShell Remoting (WinRM), but setting that up is outside the scope of this guide.
+Remote execution of `granola-exporter -extract-token-only` is possible via PowerShell Remoting (WinRM), but setting that up is outside the scope of this guide.
 
 A single `refresh_token.json` works for **all workspaces** tied to your Granola account.
 
@@ -66,7 +66,7 @@ Copy `refresh_token.json` to the target machine (USB, SCP, sync, etc). It is a p
 ### Step 3: Export (any machine, no Granola)
 
 ```console
-granola-backup -refresh-token-file refresh_token.json
+granola-exporter -refresh-token-file refresh_token.json
 ```
 
 The `-refresh-token-file` flag skips the entire fallback chain (CDP, file-based). It reads `refresh_token` + `client_id`, calls the WorkOS refresh endpoint for a fresh `access_token`, then exports via the Private API.
@@ -87,12 +87,12 @@ WorkOS refresh tokens are **long-lived but not indefinite**. Observations:
 
 - **Granola re-auth invalidates old tokens**: If you sign out of Granola and sign back in, the old refresh token is invalidated. Extract a fresh one.
 - **Clock skew**: The WorkOS refresh endpoint checks timestamps. Ensure both machines have reasonably accurate system clocks.
-- **Cross-platform**: `granola-backup -extract-token-only` works on Windows and macOS. The `refresh_token.json` works on any OS — Windows, macOS, or Linux.
+- **Cross-platform**: `granola-exporter -extract-token-only` works on Windows and macOS. The `refresh_token.json` works on any OS — Windows, macOS, or Linux.
 
 ## Project Structure
 
 ```text
-cmd/granola-backup/      # CLI entry point, flag parsing, fallback orchestration
+cmd/granola-exporter/      # CLI entry point, flag parsing, fallback orchestration
 internal/
   redact/                # JWT/token redaction
   encryptedjson/         # Chromium keychain + AES-GCM decryption
@@ -104,7 +104,7 @@ internal/
 ## Usage
 
 ```console
-granola-backup [flags]
+granola-exporter [flags]
 ```
 
 ### Flags
@@ -118,9 +118,9 @@ granola-backup [flags]
 | `-overwrite` | `false` | Overwrite existing files |
 | `-debug` | `false` | Enable debug logging (dumps raw API fields for diagnostics) |
 | `-exclude` | `""` | Comma-separated folder names to exclude (e.g. `-exclude "Personal,Brag Docs"`) |
-| `-refresh-token-file` | `""` | Path to `refresh_token.json` from `granola-backup -extract-token-only`. Skips all fallback methods, uses WorkOS refresh directly |
+| `-refresh-token-file` | `""` | Path to `refresh_token.json` from `granola-exporter -extract-token-only`. Skips all fallback methods, uses WorkOS refresh directly |
 | `-extract-token-only` | `""` | Extract `refresh_token.json` and exit (no export). Useful for producing a token on a Granola machine for use on another machine |
-| `-config` | `granola-backup.yaml` | YAML config file for persistent flag values (searches `granola-backup.yaml` then `granola-backup.yml`) |
+| `-config` | `granola-exporter.yaml` | YAML config file for persistent flag values (searches `granola-exporter.yaml` then `granola-exporter.yml`) |
 | `-granola-path` | _(auto-detected)_ | Granola executable path |
 
 ### Date Filtering
@@ -135,7 +135,7 @@ The manifest date is used when no flags are given. If no previous export exists,
 
 ## Config File
 
-Create `granola-backup.yaml` in the current directory to set persistent defaults. CLI flags override config file values.
+Create `granola-exporter.yaml` in the current directory to set persistent defaults. CLI flags override config file values.
 
 ```yaml
 output: "Granola.ai"
@@ -151,7 +151,7 @@ refresh-token-file: ""
 Use a custom path with the `-config` flag:
 
 ```console
-granola-backup -config /path/to/config.yaml
+granola-exporter -config /path/to/config.yaml
 ```
 
 ## Output Format
@@ -421,6 +421,7 @@ Earlier projects exploring the undocumented Granola API — [graincrawl](https:/
 ### Features
 
 - **Notifications**: Slack/email/webhook on completion or failure.
+- **Native Windows Service support**: The binary is a one-shot CLI with no SCM service loop, so it can't be registered as a true Windows service (`sc.exe create`). Task Scheduler covers scheduled runs today. To support it natively, wrap `main` in a service run loop using `golang.org/x/sys/windows/svc` (handle start/stop, return exit code to SCM, accept `-service` / `-stop` flags), optionally log through `windows/eventlog`, and add a `-install`/`-uninstall` helper that registers the service with a trigger. The refresh-token path is already service-friendly since it doesn't touch DPAPI.
 
 ### Code Quality
 
@@ -437,11 +438,57 @@ Earlier projects exploring the undocumented Granola API — [graincrawl](https:/
 | **JWT** (JSON Web Token) | Auth token used to authenticate API requests. Granola-Exporter extracts the JWT from the desktop app's session or from credential files. |
 | **REST API** | Granola's private HTTP API at `api.granola.ai` — endpoints for documents, transcripts, and folder metadata. The primary data source for exports. |
 
+## Scheduled Export (Windows)
+
+Granola-Exporter is a one-shot CLI — it runs, exports, and exits. It has no native Windows Service binaries (no SCM service loop), so you can't register `granola-exporter.exe` with `sc.exe create` directly. The supported way to run it on a schedule on Windows is **Task Scheduler**, which handles start conditions, retries, and logging for any executable. If you specifically need `sc.exe create`-style service management, see the [Suggested Improvements](#features) section for what's missing.
+
+### Step 1: Extract a token
+
+On a machine with Granola, run `granola-exporter -extract-token-only refresh_token.json` and copy the file to the target machine. On the target, use the `-refresh-token-file` flag so the scheduled run never needs to launch the Granola desktop app or sit in an interactive session.
+
+### Step 2: Create a config file
+
+Put both the exe and a config file in a stable folder, e.g. `C:\tools\granola-exporter\granola-exporter.yaml`:
+
+```yaml
+output: "C:\\Meetings\\Granola.ai"
+refresh-token-file: "C:\\tools\\granola-exporter\\refresh_token.json"
+```
+
+### Step 3: Register the scheduled task
+
+Create the task with PowerShell (Administrator):
+
+```powershell
+$exe = 'C:\tools\granola-exporter\granola-exporter.exe'
+$cfg = 'C:\tools\granola-exporter\granola-exporter.yaml'
+
+$action  = New-ScheduledTaskAction -Execute $exe -Argument "-config `"$cfg`""
+$trigger = New-ScheduledTaskTrigger -Daily -At 9:00AM
+$errorAction = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -Command "Write-Error ''granola-exporter failed with exit code $LASTEXITCODE''; exit $LASTEXITCODE"'
+
+Register-ScheduledTask -TaskName 'Granola Export' `
+  -Action $action `
+  -Trigger $trigger `
+  -Settings (New-ScheduledTaskSettingsSet -StartWhenAvailable -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 5)) `
+  -User 'DOMAIN\youruser' `
+  -Password '********' `
+  -RunLevel Highest
+```
+
+Notes:
+
+- **Account**: use a user that has write access to the output directory. Since `-refresh-token-file` is portable (DPAPI not involved), a dedicated account works fine — no need for the Granola machine's user.
+- **"Run whether user is logged on or not"**: registering with `-User`/`-Password` (as above) enables this, so the export runs even when no one is logged in.
+- **Incremental mode**: the manifest (`exported.json`) in the output dir means each run only exports new meetings — safe to run daily or even hourly.
+- **Logs**: the task's standard out/error are not captured by Task Scheduler persistently. Add `-Argument "... 2> C:\tools\granola-exporter\granola-exporter.log"` if you want a log file, or check task history via `Get-ScheduledTaskInfo -TaskName 'Granola Export'`.
+- The trigger arguments (`-Daily -At`) are examples; see `New-ScheduledTaskTrigger` for hourly, weekly, startup, or event triggers.
+
 ## Scheduled Export (Linux systemd)
 
 Set up automatic daily exports using systemd:
 
-**`/etc/systemd/system/granola-backup.service`**
+**`/etc/systemd/system/granola-exporter.service`**
 
 ```ini
 [Unit]
@@ -451,11 +498,11 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/bin/granola-backup -output /var/backups/granola
+ExecStart=/usr/local/bin/granola-exporter -output /var/backups/granola
 User=backup
 ```
 
-**`/etc/systemd/system/granola-backup.timer`**
+**`/etc/systemd/system/granola-exporter.timer`**
 
 ```ini
 [Unit]
@@ -473,11 +520,11 @@ Enable and start:
 
 ```console
 sudo systemctl daemon-reload
-sudo systemctl enable granola-backup.timer
-sudo systemctl start granola-backup.timer
+sudo systemctl enable granola-exporter.timer
+sudo systemctl start granola-exporter.timer
 ```
 
-Check logs with `journalctl -u granola-backup.service`.
+Check logs with `journalctl -u granola-exporter.service`.
 
 ## Docker
 
@@ -494,7 +541,7 @@ docker compose up
 docker run --rm \
   -v ./refresh_token.json:/token/refresh_token.json:ro \
   -v ./output:/output \
-  granola-backup
+  granola-exporter
 ```
 
 ## License

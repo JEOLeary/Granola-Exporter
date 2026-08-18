@@ -11,7 +11,7 @@ import (
 	"text/template"
 	"time"
 
-	"github.com/granola-exporter/granola-backup/internal/api"
+	"github.com/granola-exporter/granola-exporter/internal/api"
 )
 
 const defaultMeetingTemplate = `# {{.Meeting.Title}}

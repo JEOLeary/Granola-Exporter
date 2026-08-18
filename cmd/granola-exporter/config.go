@@ -16,6 +16,13 @@ type Config struct {
 	Debug            *bool   `yaml:"debug"`
 	Exclude          *string `yaml:"exclude"`
 	RefreshTokenFile *string `yaml:"refresh-token-file"`
+
+	// logging
+	LogFile       *string `yaml:"log-file"`
+	LogMaxSize    *int    `yaml:"log-max-size"`
+	LogMaxBackups *int    `yaml:"log-max-backups"`
+	LogMaxAge     *int    `yaml:"log-max-age"`
+	LogCompress   *bool   `yaml:"log-compress"`
 }
 
 func findConfigPath() string {
@@ -28,7 +35,7 @@ func findConfigPath() string {
 			return strings.TrimPrefix(args[i], "-config=")
 		}
 	}
-	for _, p := range []string{"granola-backup.yaml", "granola-backup.yml"} {
+	for _, p := range []string{"granola-exporter.yaml", "granola-exporter.yml"} {
 		if _, err := os.Stat(p); err == nil {
 			return p
 		}

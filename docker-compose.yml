@@ -1,7 +1,7 @@
 services:
-  granola-backup:
+  granola-exporter:
     build: .
-    container_name: granola-backup
+    container_name: granola-exporter
     volumes:
       - ./refresh_token.json:/token/refresh_token.json:ro
       - ./output:/output

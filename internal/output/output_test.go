@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/granola-exporter/granola-backup/internal/api"
+	"github.com/granola-exporter/granola-exporter/internal/api"
 )
 
 func TestSafeFilename(t *testing.T) {

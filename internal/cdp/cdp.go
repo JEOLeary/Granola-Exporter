@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/granola-exporter/granola-backup/internal/api"
 	"github.com/gorilla/websocket"
+	"github.com/granola-exporter/granola-exporter/internal/api"
 )
 
 const debugPort = 9222

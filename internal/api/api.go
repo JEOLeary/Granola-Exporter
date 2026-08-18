@@ -16,8 +16,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/granola-exporter/granola-backup/internal/encryptedjson"
-	"github.com/granola-exporter/granola-backup/internal/redact"
+	"github.com/granola-exporter/granola-exporter/internal/encryptedjson"
+	"github.com/granola-exporter/granola-exporter/internal/redact"
 )
 
 var (
@@ -439,7 +439,7 @@ func Post(token, endpoint string, input, output interface{}) error {
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("X-Client-Version", "auto")
 		req.Header.Set("X-Granola-Platform", "windows")
-		req.Header.Set("User-Agent", "Granola-Backup/1.0")
+		req.Header.Set("User-Agent", "Granola-exporter/1.0")
 
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
