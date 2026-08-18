@@ -211,22 +211,22 @@ func TestApplyMarks(t *testing.T) {
 		want  string
 	}{
 		{
-			name: "bold",
-			text: "bold text",
+			name:  "bold",
+			text:  "bold text",
 			marks: []ProseMirrorMark{{Type: "bold"}},
-			want: "**bold text**",
+			want:  "**bold text**",
 		},
 		{
-			name: "italic",
-			text: "italic text",
+			name:  "italic",
+			text:  "italic text",
 			marks: []ProseMirrorMark{{Type: "italic"}},
-			want: "*italic text*",
+			want:  "*italic text*",
 		},
 		{
-			name: "code",
-			text: "code",
+			name:  "code",
+			text:  "code",
 			marks: []ProseMirrorMark{{Type: "code"}},
-			want: "`code`",
+			want:  "`code`",
 		},
 		{
 			name: "link",
@@ -238,10 +238,10 @@ func TestApplyMarks(t *testing.T) {
 			want: "[click here](https://example.com)",
 		},
 		{
-			name: "strikethrough",
-			text: "old text",
+			name:  "strikethrough",
+			text:  "old text",
 			marks: []ProseMirrorMark{{Type: "strike"}},
-			want: "~~old text~~",
+			want:  "~~old text~~",
 		},
 		{
 			name:  "no marks",
@@ -299,6 +299,18 @@ func TestFormatTranscript(t *testing.T) {
 		}
 		got := FormatTranscript(segments)
 		want := "Speaker 1: Line one\n\nSpeaker 1: Still speaker one"
+		if got != want {
+			t.Errorf("FormatTranscript() = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("detected speaker field", func(t *testing.T) {
+		segments := []TranscriptSegment{
+			{Text: "Hello", StartTimestamp: "2026-01-15T16:00:00Z", DetectedSpeaker: DetectedSpeaker{ParticipantName: "Speaker A"}},
+			{Text: "Hi", StartTimestamp: "2026-01-15T16:00:00Z", DetectedSpeakerName: "Speaker B"},
+		}
+		got := FormatTranscript(segments)
+		want := "Speaker A: Hello\n\nSpeaker B: Hi"
 		if got != want {
 			t.Errorf("FormatTranscript() = %q, want %q", got, want)
 		}

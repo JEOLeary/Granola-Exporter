@@ -21,12 +21,12 @@ import (
 )
 
 var (
-	granolaAPIBase    = "https://api.granola.ai"
-	workosAuthURL     = "https://api.workos.com/user_management/authenticate"
-	defaultClientID   = "client_GranolaMac"
-	defaultLimit      = 100
-	maxRetries        = 3
-	retryBaseDelay    = 250
+	granolaAPIBase  = "https://api.granola.ai"
+	workosAuthURL   = "https://api.workos.com/user_management/authenticate"
+	defaultClientID = "client_GranolaMac"
+	defaultLimit    = 100
+	maxRetries      = 3
+	retryBaseDelay  = 250
 )
 
 type Credentials struct {
@@ -46,11 +46,11 @@ func (c Credentials) IsExpired() bool {
 }
 
 type DocumentsRequest struct {
-	Limit                 int     `json:"limit"`
-	Offset                int     `json:"offset"`
-	IncludeSharedWithMe   bool    `json:"include_shared_with_me"`
-	IncludeLastViewedPanel bool   `json:"include_last_viewed_panel,omitempty"`
-	CreatedAfter          *string `json:"created_after,omitempty"`
+	Limit                  int     `json:"limit"`
+	Offset                 int     `json:"offset"`
+	IncludeSharedWithMe    bool    `json:"include_shared_with_me"`
+	IncludeLastViewedPanel bool    `json:"include_last_viewed_panel,omitempty"`
+	CreatedAfter           *string `json:"created_after,omitempty"`
 }
 
 type DocumentsResponse struct {
@@ -77,14 +77,28 @@ type TranscriptRequest struct {
 	DocumentID string `json:"document_id"`
 }
 
+type DetectedSpeaker struct {
+	ParticipantID   string `json:"participantId"`
+	ParticipantName string `json:"participantName"`
+}
+
 type TranscriptSegment struct {
-	ID             string `json:"id"`
-	DocumentID     string `json:"document_id"`
-	StartTimestamp string `json:"start_timestamp"`
-	EndTimestamp   string `json:"end_timestamp"`
-	Text           string `json:"text"`
-	Source         string `json:"source"`
-	IsFinal        bool   `json:"is_final"`
+	ID                  string          `json:"id"`
+	DocumentID          string          `json:"document_id"`
+	StartTimestamp      string          `json:"start_timestamp"`
+	EndTimestamp        string          `json:"end_timestamp"`
+	Text                string          `json:"text"`
+	Source              string          `json:"source"`
+	IsFinal             bool            `json:"is_final"`
+	DetectedSpeaker     DetectedSpeaker `json:"detectedSpeaker"`
+	DetectedSpeakerName string          `json:"detected_speaker_name"`
+}
+
+func (s TranscriptSegment) SpeakerLabel() string {
+	if name := strings.TrimSpace(s.DetectedSpeaker.ParticipantName); name != "" {
+		return name
+	}
+	return strings.TrimSpace(s.DetectedSpeakerName)
 }
 
 type ProseMirrorDoc struct {
@@ -94,7 +108,7 @@ type ProseMirrorDoc struct {
 
 type ProseMirrorNode struct {
 	Type    string                 `json:"type"`
-	Content []ProseMirrorNode     `json:"content,omitempty"`
+	Content []ProseMirrorNode      `json:"content,omitempty"`
 	Text    string                 `json:"text,omitempty"`
 	Marks   []ProseMirrorMark      `json:"marks,omitempty"`
 	Attrs   map[string]interface{} `json:"attrs,omitempty"`
@@ -475,11 +489,11 @@ func FetchAllDocumentsAfter(token string, createdAfter *string) ([]APIDocument, 
 
 	for {
 		req := DocumentsRequest{
-			Limit:                 defaultLimit,
-			Offset:                offset,
-			IncludeSharedWithMe:   false,
+			Limit:                  defaultLimit,
+			Offset:                 offset,
+			IncludeSharedWithMe:    false,
 			IncludeLastViewedPanel: true,
-			CreatedAfter:          createdAfter,
+			CreatedAfter:           createdAfter,
 		}
 
 		var resp DocumentsResponse
@@ -808,7 +822,7 @@ func FormatTranscript(segments []TranscriptSegment) string {
 			continue
 		}
 
-		speaker := ""
+		speaker := seg.SpeakerLabel()
 		if strings.HasPrefix(text, "Speaker ") {
 			if idx := strings.Index(text, ": "); idx >= 0 {
 				speaker = text[:idx]

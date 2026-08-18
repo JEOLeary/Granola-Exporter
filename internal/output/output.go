@@ -34,14 +34,14 @@ Meeting ID: {{.Meeting.ID}}
 const defaultSegmentTemplate = `{{.TranscriptSegment.Speaker}}: {{.TranscriptSegment.Text}}`
 
 type Meeting struct {
-	ID         string
-	Title      string
-	DateTime   time.Time
+	ID          string
+	Title       string
+	DateTime    time.Time
 	DateTimeEnd time.Time
-	Duration   time.Duration
-	Notes      string
-	Segments   []api.TranscriptSegment
-	Lists      []api.ListInfo
+	Duration    time.Duration
+	Notes       string
+	Segments    []api.TranscriptSegment
+	Lists       []api.ListInfo
 }
 
 type ManifestEntry struct {
@@ -255,13 +255,13 @@ func WriteMeeting(dir string, m Meeting, overwrite bool, manifest *Manifest) (st
 }
 
 type meetingFields struct {
-	Title                string
+	Title                  string
 	StartDateTimeFormatted string
-	EndDateTimeFormatted  string
-	DurationFormatted    string
-	ID                   string
-	Notes                string
-	Transcript           string
+	EndDateTimeFormatted   string
+	DurationFormatted      string
+	ID                     string
+	Notes                  string
+	Transcript             string
 }
 
 type templateData struct {
@@ -269,11 +269,11 @@ type templateData struct {
 }
 
 type transcriptSegmentFields struct {
-	Index int
-	Speaker      string
-	Text         string
-	Source       string
-	IsFinal      bool
+	Index   int
+	Speaker string
+	Text    string
+	Source  string
+	IsFinal bool
 }
 
 type segmentTemplateData struct {
@@ -343,7 +343,7 @@ func formatSegments(segments []api.TranscriptSegment, dir string) string {
 			continue
 		}
 
-		speaker := ""
+		speaker := seg.SpeakerLabel()
 		if strings.HasPrefix(text, "Speaker ") {
 			if i := strings.Index(text, ": "); i >= 0 {
 				speaker = text[:i]
@@ -360,11 +360,11 @@ func formatSegments(segments []api.TranscriptSegment, dir string) string {
 
 		data := segmentTemplateData{
 			TranscriptSegment: transcriptSegmentFields{
-				Index: idx,
-				Speaker:      speaker,
-				Text:         text,
-				Source:       seg.Source,
-				IsFinal:      seg.IsFinal,
+				Index:   idx,
+				Speaker: speaker,
+				Text:    text,
+				Source:  seg.Source,
+				IsFinal: seg.IsFinal,
 			},
 		}
 
@@ -414,13 +414,13 @@ func writeMeetingFile(path string, m Meeting) (string, error) {
 	var buf strings.Builder
 	if err := tmpl.Execute(&buf, templateData{
 		Meeting: meetingFields{
-			Title:                m.Title,
+			Title:                  m.Title,
 			StartDateTimeFormatted: m.DateTime.Local().Format("Monday January 2, 2006 3:04 PM"),
-			EndDateTimeFormatted:  endFormatted,
-			DurationFormatted:    durFormatted,
-			ID:            id,
-			Notes:                notes,
-			Transcript:           transcript,
+			EndDateTimeFormatted:   endFormatted,
+			DurationFormatted:      durFormatted,
+			ID:                     id,
+			Notes:                  notes,
+			Transcript:             transcript,
 		},
 	}); err != nil {
 		return "", fmt.Errorf("template exec: %w", err)
