@@ -39,6 +39,13 @@ granola-exporter -output ~/Documents/Meetings
 
 # Exclude meetings from specific folders:
 granola-exporter -exclude "Personal,Brag Docs"
+
+# Write logs to a rotating logfile (recommended for scheduled runs):
+# Windows example:
+granola-exporter -log-file "C:\\logs\\granola.log" -debug
+
+# Use the config file for persistent logging options (see Config File below):
+# granola-exporter -config granola-exporter.yaml
 ```
 
 ## Two-Machine Workflow
@@ -117,6 +124,11 @@ granola-exporter [flags]
 | `-export-all` | `false` | Export all meetings, ignoring last-export manifest (implies `-overwrite`) |
 | `-overwrite` | `false` | Overwrite existing files |
 | `-debug` | `false` | Enable debug logging (dumps raw API fields for diagnostics) |
+| `-log-file` | `""` | Optional path to a rotating logfile. When set, debug and logger output are written to this file (in addition to stderr). |
+| `-log-max-size` | `10` | Max logfile size in MB before rotation (used by lumberjack) |
+| `-log-max-backups` | `5` | Max number of rotated log files to keep |
+| `-log-max-age` | `30` | Max age in days to retain old log files |
+| `-log-compress` | `true` | Compress rotated log files |
 | `-exclude` | `""` | Comma-separated folder names to exclude (e.g. `-exclude "Personal,Brag Docs"`) |
 | `-refresh-token-file` | `""` | Path to `refresh_token.json` from `granola-exporter -extract-token-only`. Skips all fallback methods, uses WorkOS refresh directly |
 | `-extract-token-only` | `""` | Extract `refresh_token.json` and exit (no export). Useful for producing a token on a Granola machine for use on another machine |
@@ -153,6 +165,26 @@ Use a custom path with the `-config` flag:
 ```console
 granola-exporter -config /path/to/config.yaml
 ```
+
+## Logging
+
+granola-exporter supports optional rotating logfile output for scheduled runs and diagnostics. When enabled with `-log-file`, the CLI writes the standard library logger output (debug/info/warnings) to the specified file while still streaming to stderr.
+
+Flags:
+
+- `-log-file` (string) — Path to rotating logfile (empty by default; no logfile).
+- `-log-max-size` (int, MB) — Max file size in MB before rotating (default: 10).
+- `-log-max-backups` (int) — Number of rotated files to keep (default: 5).
+- `-log-max-age` (int, days) — Number of days to retain rotated logs (default: 30).
+- `-log-compress` (bool) — Compress rotated files (default: true).
+
+Example (Windows):
+
+```powershell
+.\bin\granola-exporter.exe -log-file "C:\\logs\\granola.log" -debug
+```
+
+Using a logfile is recommended for scheduled tasks (Task Scheduler / cron) so diagnostic output is preserved across runs.
 
 ## Output Format
 

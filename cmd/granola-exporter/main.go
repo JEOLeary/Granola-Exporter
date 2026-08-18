@@ -52,6 +52,14 @@ func main() {
 	logCompress := flag.Bool("log-compress", boolVal(cfg.LogCompress, true), "Compress rotated log files")
 
 	flag.String("config", "", "Path to config file (default: granola-exporter.yaml/yml in current dir)")
+
+	// custom usage to emphasize logging options
+	flag.Usage = func() {
+		fmt.Fprintf(os.Stderr, "Usage: %s [flags]\n\n", os.Args[0])
+		flag.PrintDefaults()
+		fmt.Fprintf(os.Stderr, "\nLogging:\n  -log-file string\tPath to rotating logfile (empty = no logfile)\n  -log-max-size int\tMax size in MB before rotation (default 10)\n  -log-max-backups int\tMax rotated files to keep (default 5)\n  -log-max-age int\tMax age in days to keep rotated logs (default 30)\n  -log-compress bool\tCompress rotated logs (default true)\n")
+	}
+
 	flag.Parse()
 
 	// configure logger if requested
@@ -104,6 +112,9 @@ func main() {
 	}
 	fmt.Println("Overwrite:", *overwrite)
 	fmt.Println("Debug:", *debug)
+	if *logFile != "" {
+		fmt.Printf("Logfile: %s (maxsize=%dMB maxbackups=%d maxage=%dd compress=%v)\n", *logFile, *logMaxSize, *logMaxBackups, *logMaxAge, *logCompress)
+	}
 	if *exportAll {
 		fmt.Println("Export: all meetings")
 	}
