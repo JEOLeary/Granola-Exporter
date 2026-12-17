@@ -42,7 +42,7 @@ func (c *CDPExtractor) findGranolaProcesses() ([]int, error) {
 		"Get-Process Granola -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id")
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, nil
+		return nil, fmt.Errorf("list Granola processes: %w", err)
 	}
 	var pids []int
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
@@ -58,21 +58,22 @@ func (c *CDPExtractor) findGranolaProcesses() ([]int, error) {
 	return pids, nil
 }
 
-func (c *CDPExtractor) killGranola() error {
-	pids, _ := c.findGranolaProcesses()
+func targetsForProcesses(pids []int, fetchTargets func() ([]CDPTarget, error)) ([]CDPTarget, bool, error) {
 	if len(pids) == 0 {
-		return nil
+		return nil, true, nil
 	}
-	exec.Command("taskkill", "/F", "/IM", "Granola.exe").Run()
-	time.Sleep(3 * time.Second)
-	return nil
+
+	targets, err := fetchTargets()
+	if err != nil {
+		return nil, false, fmt.Errorf("Granola is already running without an available CDP endpoint; refusing to close or relaunch it: %w", err)
+	}
+	if len(targets) == 0 {
+		return nil, false, fmt.Errorf("Granola is already running without remote debugging enabled; close it and rerun to allow CDP token extraction")
+	}
+	return targets, false, nil
 }
 
 func (c *CDPExtractor) launchGranolaWithDebug() error {
-	if err := c.killGranola(); err != nil {
-		return fmt.Errorf("kill: %w", err)
-	}
-
 	cmd := exec.Command(c.granolaPath,
 		fmt.Sprintf("--remote-debugging-port=%d", debugPort),
 	)
@@ -187,47 +188,34 @@ func (c *CDPExtractor) evaluate(wsURL, js string, awaitPromise bool) (interface{
 }
 
 func (c *CDPExtractor) FetchToken() (string, error) {
-	pids, _ := c.findGranolaProcesses()
-	needsKill := false
+	pids, err := c.findGranolaProcesses()
+	if err != nil {
+		return "", err
+	}
 
-	if len(pids) > 0 {
-		targets, err := c.fetchTargets()
-		if err == nil && len(targets) > 0 {
-		} else {
-			if err := c.killGranola(); err != nil {
-				return "", err
-			}
-			if err := c.launchGranolaWithDebug(); err != nil {
-				return "", fmt.Errorf("launch: %w", err)
-			}
-			needsKill = true
-		}
-	} else {
+	targets, shouldLaunch, err := targetsForProcesses(pids, c.fetchTargets)
+	if err != nil {
+		return "", err
+	}
+	if shouldLaunch {
 		if err := c.launchGranolaWithDebug(); err != nil {
 			return "", fmt.Errorf("launch: %w", err)
 		}
-		needsKill = true
-	}
 
-	if needsKill {
-		defer c.killGranola()
-	}
-
-	var targets []CDPTarget
-	var err error
-	startupDeadline := time.Now().Add(debugStartupTimeout)
-	for time.Now().Before(startupDeadline) {
-		targets, err = c.fetchTargets()
-		if err == nil && len(targets) > 0 {
-			break
+		startupDeadline := time.Now().Add(debugStartupTimeout)
+		for time.Now().Before(startupDeadline) {
+			targets, err = c.fetchTargets()
+			if err == nil && len(targets) > 0 {
+				break
+			}
+			time.Sleep(2 * time.Second)
 		}
-		time.Sleep(2 * time.Second)
-	}
-	if len(targets) == 0 {
-		if err != nil {
-			return "", fmt.Errorf("could not connect to debug targets: %w", err)
+		if len(targets) == 0 {
+			if err != nil {
+				return "", fmt.Errorf("could not connect to debug targets: %w", err)
+			}
+			return "", fmt.Errorf("no debug targets became available within %s", debugStartupTimeout)
 		}
-		return "", fmt.Errorf("no debug targets became available within %s", debugStartupTimeout)
 	}
 
 	target := c.findGranolaTarget(targets)

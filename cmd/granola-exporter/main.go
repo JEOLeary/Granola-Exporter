@@ -182,7 +182,8 @@ func tryExportViaCDP(granolaPath, outputDir string, createdAfter *string, overwr
 	}
 
 	fmt.Println("\nAll extraction methods failed.")
-	fmt.Println("Open Granola, sign in, then run again.")
+	fmt.Println("Ensure Granola is signed in.")
+	fmt.Println("If it is already open, close it before rerunning to allow CDP remote debugging.")
 	os.Exit(1)
 }
 

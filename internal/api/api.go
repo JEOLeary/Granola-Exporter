@@ -342,44 +342,50 @@ func supabasePath() string {
 }
 
 func FindCredentials() (*Credentials, error) {
-	dir := supabasePath()
+	return findCredentials(
+		supabasePath(),
+		runtime.GOOS == "windows",
+		func(path string) (*Credentials, error) {
+			decrypted, err := encryptedjson.DecryptSupabaseJSON(path)
+			if err != nil {
+				return nil, fmt.Errorf("decrypt %s: %w", path, err)
+			}
+			return ParseCredentialsBytes(decrypted)
+		},
+		readWindowsCredMan,
+	)
+}
 
+func findCredentials(dir string, isWindows bool, readFile func(string) (*Credentials, error), readCredMan func() (*Credentials, error)) (*Credentials, error) {
 	lastErr := fmt.Errorf("no credentials found")
 
-	tryCandidates := func(paths []struct{ path, desc string }, readFn func(string) (*Credentials, error)) (*Credentials, error) {
-		for _, c := range paths {
-			creds, err := readFn(c.path)
-			if err != nil {
-				lastErr = err
-				continue
-			}
-			fmt.Printf("  Found %s credentials: %s\n", c.desc, c.path)
-			return creds, nil
+	readFileCredentials := func(path, description string) (*Credentials, error) {
+		creds, err := readFile(path)
+		if err != nil {
+			lastErr = err
+			return nil, err
 		}
-		return nil, lastErr
+		fmt.Printf("  Found %s credentials: %s\n", description, path)
+		return creds, nil
 	}
 
-	creds, err := tryCandidates([]struct{ path, desc string }{
-		{filepath.Join(dir, "supabase.json.enc"), "encrypted"},
-		{filepath.Join(dir, "supabase.json.enc.bak"), "encrypted backup"},
-	}, func(path string) (*Credentials, error) {
-		decrypted, err := encryptedjson.DecryptSupabaseJSON(path)
-		if err != nil {
-			return nil, fmt.Errorf("decrypt %s: %w", path, err)
-		}
-		return ParseCredentialsBytes(decrypted)
-	})
+	creds, err := readFileCredentials(filepath.Join(dir, "supabase.json.enc"), "encrypted")
 	if err == nil {
 		return creds, nil
 	}
 
-	if runtime.GOOS == "windows" {
-		creds, err := readWindowsCredMan()
+	if isWindows {
+		creds, err := readCredMan()
 		if err == nil {
 			fmt.Println("  Found credentials via Windows Credential Manager")
 			return creds, nil
 		}
 		lastErr = err
+	}
+
+	creds, err = readFileCredentials(filepath.Join(dir, "supabase.json.enc.bak"), "encrypted backup")
+	if err == nil {
+		return creds, nil
 	}
 
 	return nil, lastErr

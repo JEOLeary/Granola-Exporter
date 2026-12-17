@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -91,6 +92,50 @@ func TestParseCredentialsBytes(t *testing.T) {
 			t.Error("ParseCredentialsBytes() expected error for missing access_token")
 		}
 	})
+}
+
+func TestFindCredentialsPrefersCredentialManagerToBackup(t *testing.T) {
+	var readCredentialManager bool
+	creds, err := findCredentials(t.TempDir(), true, func(path string) (*Credentials, error) {
+		if filepath.Base(path) != "supabase.json.enc" {
+			t.Fatalf("readFile() called for %q after Credential Manager should have succeeded", path)
+		}
+		return nil, os.ErrNotExist
+	}, func() (*Credentials, error) {
+		readCredentialManager = true
+		return &Credentials{AccessToken: "credential-manager-token"}, nil
+	})
+	if err != nil {
+		t.Fatalf("findCredentials() error = %v", err)
+	}
+	if !readCredentialManager {
+		t.Fatal("Credential Manager was not checked")
+	}
+	if creds.AccessToken != "credential-manager-token" {
+		t.Errorf("AccessToken = %q, want Credential Manager token", creds.AccessToken)
+	}
+}
+
+func TestFindCredentialsFallsBackToBackupAfterCredentialManager(t *testing.T) {
+	var readBackup bool
+	creds, err := findCredentials(t.TempDir(), true, func(path string) (*Credentials, error) {
+		if filepath.Base(path) == "supabase.json.enc.bak" {
+			readBackup = true
+			return &Credentials{AccessToken: "backup-token"}, nil
+		}
+		return nil, os.ErrNotExist
+	}, func() (*Credentials, error) {
+		return nil, os.ErrNotExist
+	})
+	if err != nil {
+		t.Fatalf("findCredentials() error = %v", err)
+	}
+	if !readBackup {
+		t.Fatal("encrypted backup was not checked after Credential Manager failed")
+	}
+	if creds.AccessToken != "backup-token" {
+		t.Errorf("AccessToken = %q, want backup token", creds.AccessToken)
+	}
 }
 
 func TestIsExpired(t *testing.T) {

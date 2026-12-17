@@ -1,6 +1,7 @@
 package cdp
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -9,6 +10,38 @@ import (
 
 	"github.com/gorilla/websocket"
 )
+
+func TestRunningGranolaWithoutCDPIsNotRelaunched(t *testing.T) {
+	targets, shouldLaunch, err := targetsForProcesses([]int{123}, func() ([]CDPTarget, error) {
+		return nil, errors.New("connection refused")
+	})
+	if err == nil || !strings.Contains(err.Error(), "refusing to close or relaunch it") {
+		t.Fatalf("targetsForProcesses() error = %v, want a no-relaunch error", err)
+	}
+	if shouldLaunch {
+		t.Fatal("targetsForProcesses() requested a new Granola launch while one is already running")
+	}
+	if len(targets) != 0 {
+		t.Fatalf("targetsForProcesses() targets = %v, want none", targets)
+	}
+}
+
+func TestTargetsForNoRunningGranolaRequestsLaunch(t *testing.T) {
+	fetchCalled := false
+	_, shouldLaunch, err := targetsForProcesses(nil, func() ([]CDPTarget, error) {
+		fetchCalled = true
+		return nil, nil
+	})
+	if err != nil {
+		t.Fatalf("targetsForProcesses() error = %v", err)
+	}
+	if !shouldLaunch {
+		t.Fatal("targetsForProcesses() did not request a launch when Granola was not running")
+	}
+	if fetchCalled {
+		t.Fatal("targetsForProcesses() queried CDP when no Granola process was running")
+	}
+}
 
 func TestCallCDPReadTimesOut(t *testing.T) {
 	upgrader := websocket.Upgrader{}

@@ -329,8 +329,8 @@ Granola-Exporter uses a **fallback chain** of extraction methods, each tried in 
 ```text
 File-based credentials + Private API
   → supabase.json.enc (DPAPI on Windows, Keychain on macOS)
+  → Windows Credential Manager (Windows)
   → supabase.json.enc.bak (encrypted backup)
-  → Windows Credential Manager (cross-keychain format)
     → CDP token + Private API (launches Granola with --remote-debugging-port)
 ```
 
@@ -350,7 +350,14 @@ Once credentials are obtained, WorkOS token refresh is attempted if the access t
 
 #### 2. CDP Token + Private API (`internal/cdp/` + `internal/api/`)
 
-Launches Granola with `--remote-debugging-port=9222`, connects via Chrome DevTools Protocol, and calls `window.electron.ipcInvoke('get-session')` to extract the live JWT. Uses this token with Granola's private REST API at `api.granola.ai`. This is the fallback path when file-based credentials are unavailable.
+When Granola is not running, the exporter launches it with
+`--remote-debugging-port=9222`, connects via Chrome DevTools Protocol, and calls
+`window.electron.ipcInvoke('get-session')` to extract the live JWT. If Granola is
+already running, CDP attaches only when its debug endpoint is available; the
+exporter will not close or relaunch the client. If the running client has no
+debug endpoint, close it and rerun so the exporter can start it with remote
+debugging enabled. The extracted token is used with Granola's private REST API
+at `api.granola.ai`.
 
 ### Encrypted File Format
 
