@@ -58,7 +58,7 @@ Extract a long-lived refresh token from a machine with Granola, then export meet
 granola-exporter -extract-token-only refresh_token.json
 ```
 
-This produces `refresh_token.json` containing `refresh_token` and `client_id`. It uses the same credential extraction as the main export (encrypted file → Windows Credential Manager), writes the token file, and exits without exporting. The tool decrypts `supabase.json.enc` from `%APPDATA%\Granola\` using the Chromium keychain (Local State DPAPI → storage.dek AES-GCM).
+This produces `refresh_token.json` containing `refresh_token` and `client_id`. It uses the same credential discovery as the main export and exits without exporting. On Windows, it checks `supabase.json.enc`, Windows Credential Manager, `stored-accounts.json.enc`, and then `supabase.json.enc.bak`. Windows unwraps the Chromium key with DPAPI before decrypting the files with `storage.dek`; macOS uses Keychain.
 
 **Must run on the actual machine with Granola installed.** The decryption process uses DPAPI, which is machine-bound — the `os_crypt.encrypted_key` in `Local State` can only be decrypted on the same hardware + Windows user account that created it. Copying the files to another machine and pointing `--file` at a UNC path will fail at the DPAPI step.
 
@@ -86,9 +86,9 @@ WorkOS refresh tokens are **long-lived but not indefinite**. Observations:
 | - | - |
 | Access token TTL | ~6 hours (`expires_in: 21599` seconds) — auto-refreshed by `-refresh-token-file` on each run |
 | Refresh token TTL | Not publicly documented by WorkOS. Observed to persist months across Granola app reinstalls. |
-| Invalidation triggers | Password change, session revocation in WorkOS admin, account deletion, token rotation on re-auth |
+| Invalidation triggers | Inactivity, signing out or back in, session revocation, account deletion, token rotation on re-auth |
 
-**The refresh token does not expire while you use it regularly.** Each successful export extends its useful life. If the refresh token does expire, re-run Step 1 on the Granola machine to produce a fresh `refresh_token.json`.
+Refresh tokens can be invalidated after inactivity or re-authentication. If refresh fails with `invalid_grant`, sign back into Granola and retry. On Windows, the exporter reads the current account from `stored-accounts.json.enc` before falling back to the older encrypted backup.
 
 ### Known Issues
 
@@ -336,7 +336,7 @@ File-based credentials + Private API
   → Windows Credential Manager (Windows)
   → stored-accounts.json.enc (Windows)
   → supabase.json.enc.bak (encrypted backup)
-    → CDP token + Private API (launches Granola with --remote-debugging-port)
+  → CDP token + Private API (if file credentials fail)
 ```
 
 ### Method Details
@@ -348,22 +348,21 @@ Reads WorkOS session tokens from Granola's on-disk credential files. Supports th
 | Source | Format | Platform |
 | - | - | - |
 | `supabase.json.enc` | AES-256-GCM (12-byte nonce + ciphertext + 16-byte tag), key from `storage.dek` | All platforms |
-| `stored-accounts.json.enc` | AES-256-GCM account store, key from `storage.dek` | Windows |
-| `supabase.json.enc.bak` | Encrypted backup (same scheme) | Same as above |
 | Windows CredMan | `cross-keychain` format | Windows |
+| `stored-accounts.json.enc` | AES-256-GCM account store, key from `storage.dek`; selects the account identified by `currentUserId` | Windows |
+| `supabase.json.enc.bak` | Encrypted backup (same scheme) | Same as above |
 
-Once credentials are obtained, WorkOS token refresh is attempted if the access token is expired. The Private API provides ProseMirror-formatted notes (with fallbacks: ProseMirror `notes` → `last_viewed_panel.content` HTML-to-markdown), dedicated transcript endpoint, and document-to-list (folder) mappings. If the list endpoint returns empty notes, a per-document detail fetch (`POST /v1/get-document`) is tried as a second pass.
+The Windows lookup order is `supabase.json.enc`, Credential Manager, `stored-accounts.json.enc`, then the encrypted backup. Once credentials are obtained, WorkOS token refresh is attempted if the access token is expired. The Private API provides ProseMirror-formatted notes (with fallbacks: ProseMirror `notes` → `last_viewed_panel.content` HTML-to-markdown), a dedicated transcript endpoint, and document-to-list (folder) mappings. If the list endpoint returns empty notes, a per-document detail fetch (`POST /v1/get-document`) is tried as a second pass.
 
 #### 2. CDP Token + Private API (`internal/cdp/` + `internal/api/`)
 
-When Granola is not running, the exporter launches it with
-`--remote-debugging-port=9222`, connects via Chrome DevTools Protocol, and calls
-`window.electron.ipcInvoke('get-session')` to extract the live JWT. If Granola is
-already running, CDP attaches only when its debug endpoint is available; the
-exporter will not close or relaunch the client. If the running client has no
-debug endpoint, close it and rerun so the exporter can start it with remote
-debugging enabled. The extracted token is used with Granola's private REST API
-at `api.granola.ai`.
+When no Granola process is running, the exporter starts it with
+`--remote-debugging-port=9222` and waits up to 60 seconds for the CDP endpoint.
+It then calls `window.electron.ipcInvoke('get-session')` to extract the live
+JWT. If Granola is already running, CDP attaches only when its debug endpoint is
+available; the exporter will not close or relaunch the client. If the endpoint
+does not become available, this fallback fails. The extracted token is used
+with Granola's private REST API at `api.granola.ai`.
 
 ### Encrypted File Format
 
@@ -476,8 +475,8 @@ Earlier projects exploring the undocumented Granola API — [graincrawl](https:/
 
 | Term | Description |
 | - | - |
-| **CDP** (Chrome DevTools Protocol) | Protocol used to inspect and control Chromium-based browsers. Granola-Exporter launches Granola with `--remote-debugging-port` and uses CDP to extract the session JWT from the renderer process. |
-| **DPAPI** (Data Protection API) | Windows encryption service that protects data at rest using the logged-in user's credentials. Used to decrypt Granola's `supabase.json.enc` credential file. |
+| **CDP** (Chrome DevTools Protocol) | Protocol used to inspect and control Chromium-based browsers. Granola-Exporter attempts to launch Granola with `--remote-debugging-port` and uses CDP to extract the session JWT if the debug endpoint is available. |
+| **DPAPI** (Data Protection API) | Windows encryption service that protects data at rest using the logged-in user's credentials. Used to decrypt Granola's encrypted credential files. |
 | **ProseMirror** | Rich text editor framework. Granola stores notes as ProseMirror JSON documents; the exporter converts them to markdown. |
 | **WorkOS** | Identity platform that provides Granola's authentication (login, token issuance, refresh). The exporter uses WorkOS refresh tokens to obtain fresh access tokens. |
 | **JWT** (JSON Web Token) | Auth token used to authenticate API requests. Granola-Exporter extracts the JWT from the desktop app's session or from credential files. |
