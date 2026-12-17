@@ -39,7 +39,8 @@ func NewCDPExtractor(granolaPath string) *CDPExtractor {
 
 func (c *CDPExtractor) findGranolaProcesses() ([]int, error) {
 	cmd := exec.Command("powershell", "-NoProfile", "-Command",
-		"Get-Process Granola -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id")
+		"$processes = Get-Process Granola -ErrorAction SilentlyContinue; "+
+			"if ($processes) { $processes | Select-Object -ExpandProperty Id }; exit 0")
 	out, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf("list Granola processes: %w", err)
