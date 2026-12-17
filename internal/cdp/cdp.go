@@ -13,7 +13,13 @@ import (
 	"github.com/granola-exporter/granola-exporter/internal/api"
 )
 
-const debugPort = 9222
+const (
+	debugPort           = 9222
+	cdpRequestTimeout   = 10 * time.Second
+	debugStartupTimeout = time.Minute
+	pageReadyTimeout    = time.Minute
+	sessionTimeout      = 5 * time.Minute
+)
 
 type CDPTarget struct {
 	ID             string `json:"id"`
@@ -78,7 +84,8 @@ func (c *CDPExtractor) launchGranolaWithDebug() error {
 }
 
 func (c *CDPExtractor) fetchTargets() ([]CDPTarget, error) {
-	resp, err := http.Get(fmt.Sprintf("http://localhost:%d/json", debugPort))
+	client := http.Client{Timeout: cdpRequestTimeout}
+	resp, err := client.Get(fmt.Sprintf("http://localhost:%d/json", debugPort))
 	if err != nil {
 		return nil, fmt.Errorf("http get: %w", err)
 	}
@@ -105,18 +112,25 @@ func (c *CDPExtractor) findGranolaTarget(targets []CDPTarget) *CDPTarget {
 	return nil
 }
 
-func (c *CDPExtractor) callCDP(wsURL string, req map[string]interface{}) (map[string]interface{}, error) {
-	dialer := websocket.Dialer{HandshakeTimeout: 10 * time.Second}
+func (c *CDPExtractor) callCDP(wsURL string, req map[string]interface{}, timeout time.Duration) (map[string]interface{}, error) {
+	dialer := websocket.Dialer{HandshakeTimeout: timeout}
 	conn, _, err := dialer.Dial(wsURL, nil)
 	if err != nil {
 		return nil, fmt.Errorf("websocket dial: %w", err)
 	}
 	defer conn.Close()
 
+	deadline := time.Now().Add(timeout)
+	if err := conn.SetWriteDeadline(deadline); err != nil {
+		return nil, fmt.Errorf("set websocket write deadline: %w", err)
+	}
 	if err := conn.WriteJSON(req); err != nil {
 		return nil, fmt.Errorf("ws write: %w", err)
 	}
 
+	if err := conn.SetReadDeadline(deadline); err != nil {
+		return nil, fmt.Errorf("set websocket read deadline: %w", err)
+	}
 	var resp map[string]interface{}
 	if err := conn.ReadJSON(&resp); err != nil {
 		return nil, fmt.Errorf("ws read: %w", err)
@@ -131,11 +145,11 @@ func (c *CDPExtractor) callCDP(wsURL string, req map[string]interface{}) (map[st
 
 func (c *CDPExtractor) evaluate(wsURL, js string, awaitPromise bool) (interface{}, error) {
 	params := map[string]interface{}{
-		"expression":                js,
-		"returnByValue":            true,
-		"includeCommandLineAPI":    true,
+		"expression":                  js,
+		"returnByValue":               true,
+		"includeCommandLineAPI":       true,
 		"allowUnsafeEvalBlockedByCSP": true,
-		"userGesture":              true,
+		"userGesture":                 true,
 	}
 	if awaitPromise {
 		params["awaitPromise"] = true
@@ -144,7 +158,7 @@ func (c *CDPExtractor) evaluate(wsURL, js string, awaitPromise bool) (interface{
 		"id":     1,
 		"method": "Runtime.evaluate",
 		"params": params,
-	})
+	}, cdpRequestTimeout)
 	if err != nil {
 		return nil, fmt.Errorf("callCDP: %w", err)
 	}
@@ -191,15 +205,19 @@ func (c *CDPExtractor) FetchToken() (string, error) {
 
 	var targets []CDPTarget
 	var err error
-	for i := 0; i < 30; i++ {
+	startupDeadline := time.Now().Add(debugStartupTimeout)
+	for time.Now().Before(startupDeadline) {
 		targets, err = c.fetchTargets()
 		if err == nil && len(targets) > 0 {
 			break
 		}
 		time.Sleep(2 * time.Second)
 	}
-	if err != nil || len(targets) == 0 {
-		return "", fmt.Errorf("could not connect to debug targets: %w", err)
+	if len(targets) == 0 {
+		if err != nil {
+			return "", fmt.Errorf("could not connect to debug targets: %w", err)
+		}
+		return "", fmt.Errorf("no debug targets became available within %s", debugStartupTimeout)
 	}
 
 	target := c.findGranolaTarget(targets)
@@ -207,7 +225,8 @@ func (c *CDPExtractor) FetchToken() (string, error) {
 		return "", fmt.Errorf("no page target found")
 	}
 
-	for i := 0; i < 30; i++ {
+	pageReadyDeadline := time.Now().Add(pageReadyTimeout)
+	for time.Now().Before(pageReadyDeadline) {
 		val, err := c.evaluate(target.WebSocketDebug, "(document.body.innerText || '').length", false)
 		if err == nil {
 			if l, ok := val.(float64); ok && l > 200 {
@@ -218,8 +237,9 @@ func (c *CDPExtractor) FetchToken() (string, error) {
 	}
 
 	fmt.Println("  Waiting for session...")
-	const maxWait = 5 * 60
-	for i := 0; i < maxWait/3; i++ {
+	sessionDeadline := time.Now().Add(sessionTimeout)
+	printedNotSignedIn := false
+	for time.Now().Before(sessionDeadline) {
 		val, err := c.evaluate(target.WebSocketDebug, `window.electron.ipcInvoke('get-session')`, true)
 		if err != nil {
 			time.Sleep(3 * time.Second)
@@ -257,11 +277,12 @@ func (c *CDPExtractor) FetchToken() (string, error) {
 			return accessToken, nil
 		}
 
-		if i == 0 {
+		if !printedNotSignedIn {
 			fmt.Println("  Not signed in. Sign in through the Granola window — I'll wait...")
+			printedNotSignedIn = true
 		}
 		time.Sleep(3 * time.Second)
 	}
 
-	return "", fmt.Errorf("timed out waiting for login after 5 minutes")
+	return "", fmt.Errorf("timed out waiting for session after %s", sessionTimeout)
 }
