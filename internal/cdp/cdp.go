@@ -131,16 +131,26 @@ func (c *CDPExtractor) callCDP(wsURL string, req map[string]interface{}, timeout
 	if err := conn.SetReadDeadline(deadline); err != nil {
 		return nil, fmt.Errorf("set websocket read deadline: %w", err)
 	}
-	var resp map[string]interface{}
-	if err := conn.ReadJSON(&resp); err != nil {
-		return nil, fmt.Errorf("ws read: %w", err)
+	requestID, hasRequestID := req["id"]
+	if !hasRequestID {
+		return nil, fmt.Errorf("CDP request has no id")
 	}
 
-	if errVal, ok := resp["error"]; ok {
-		return nil, fmt.Errorf("CDP error: %v", errVal)
-	}
+	for {
+		var resp map[string]interface{}
+		if err := conn.ReadJSON(&resp); err != nil {
+			return nil, fmt.Errorf("ws read: %w", err)
+		}
+		responseID, ok := resp["id"]
+		if !ok || fmt.Sprint(responseID) != fmt.Sprint(requestID) {
+			continue
+		}
 
-	return resp, nil
+		if errVal, ok := resp["error"]; ok {
+			return nil, fmt.Errorf("CDP error: %v", errVal)
+		}
+		return resp, nil
+	}
 }
 
 func (c *CDPExtractor) evaluate(wsURL, js string, awaitPromise bool) (interface{}, error) {
