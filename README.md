@@ -145,6 +145,10 @@ By default, only meetings since the last export are fetched (tracked via `export
 
 The manifest date is used when no flags are given. If no previous export exists, it falls back to `-days`.
 
+When run in an interactive Windows console, the exporter waits for any key
+before closing so you can read the result. It does not pause when standard input
+or output is redirected, so scheduled runs do not hang.
+
 ## Config File
 
 Create `granola-exporter.yaml` in the current directory to set persistent defaults. CLI flags override config file values.

@@ -1,13 +1,16 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -25,6 +28,22 @@ type refreshTokenFile struct {
 }
 
 func main() {
+	exitCode := run()
+	if err := waitForKeyPress(); err != nil {
+		fmt.Fprintf(os.Stderr, "Unable to wait for key press: %v\n", err)
+		if exitCode == 0 {
+			exitCode = 1
+		}
+	}
+	if exitCode != 0 {
+		os.Exit(exitCode)
+	}
+}
+
+func run() int {
+	flag.CommandLine = flag.NewFlagSet(os.Args[0], flag.ContinueOnError)
+	flag.CommandLine.SetOutput(os.Stderr)
+
 	configPath := findConfigPath()
 	cfg := loadConfig(configPath)
 	if cfg == nil {
@@ -60,7 +79,12 @@ func main() {
 		fmt.Fprintf(os.Stderr, "\nLogging:\n  -log-file string\tPath to rotating logfile (empty = no logfile)\n  -log-max-size int\tMax size in MB before rotation (default 10)\n  -log-max-backups int\tMax rotated files to keep (default 5)\n  -log-max-age int\tMax age in days to keep rotated logs (default 30)\n  -log-compress bool\tCompress rotated logs (default true)\n")
 	}
 
-	flag.Parse()
+	if err := flag.CommandLine.Parse(os.Args[1:]); err != nil {
+		if err == flag.ErrHelp {
+			return 0
+		}
+		return 2
+	}
 
 	// configure logger if requested
 	if *logFile != "" {
@@ -135,38 +159,44 @@ func main() {
 		exported, err := exportViaRefreshToken(*refreshTokenFile, outDir, createdAfter, *overwrite, *debug, excludeList)
 		if err == nil {
 			fmt.Printf("\nExported %d meetings via refresh token.\n", exported)
-			return
+			return 0
 		}
 		fmt.Fprintf(os.Stderr, "Refresh token export failed: %v\n", err)
-		os.Exit(1)
+		return 1
 	}
 
 	if *extractTokenOnly != "" {
 		fmt.Println("Extracting refresh_token.json ...")
 		if err := api.ExtractCredentialsToFile(*extractTokenOnly); err != nil {
 			fmt.Fprintf(os.Stderr, "Token extraction failed: %v\n", err)
-			os.Exit(1)
+			return 1
 		}
 		fmt.Printf("Credentials written to: %s\n", *extractTokenOnly)
-		return
+		return 0
 	}
 
 	// file-based first, CDP fallback
-	tryExportViaFileAPI(outDir, createdAfter, *overwrite, *debug, excludeList)
-	tryExportViaCDP(*granolaPath, outDir, createdAfter, *overwrite, *debug, excludeList)
+	if tryExportViaFileAPI(outDir, createdAfter, *overwrite, *debug, excludeList) {
+		return 0
+	}
+	if tryExportViaCDP(*granolaPath, outDir, createdAfter, *overwrite, *debug, excludeList) {
+		return 0
+	}
+	return 1
 }
 
-func tryExportViaFileAPI(outputDir string, createdAfter *string, overwrite, debug bool, exclude []string) {
+func tryExportViaFileAPI(outputDir string, createdAfter *string, overwrite, debug bool, exclude []string) bool {
 	fmt.Println("Trying file-based Private API...")
 	exported, err := exportViaAPI(outputDir, createdAfter, overwrite, debug, exclude)
 	if err == nil {
 		fmt.Printf("\nExported %d meetings via Private API.\n", exported)
-		os.Exit(0)
+		return true
 	}
 	fmt.Printf("  Private API failed: %v\n\n", err)
+	return false
 }
 
-func tryExportViaCDP(granolaPath, outputDir string, createdAfter *string, overwrite, debug bool, exclude []string) {
+func tryExportViaCDP(granolaPath, outputDir string, createdAfter *string, overwrite, debug bool, exclude []string) bool {
 	fmt.Println("Trying CDP token + Private API...")
 	cdpExt := cdp.NewCDPExtractor(granolaPath)
 	token, cdpErr := cdpExt.FetchToken()
@@ -174,7 +204,7 @@ func tryExportViaCDP(granolaPath, outputDir string, createdAfter *string, overwr
 		exported, apiErr := exportViaToken(token, outputDir, createdAfter, overwrite, debug, exclude)
 		if apiErr == nil {
 			fmt.Printf("\nExported %d meetings via CDP+API.\n", exported)
-			return
+			return true
 		}
 		fmt.Printf("  CDP+API failed: %v\n", apiErr)
 	} else {
@@ -184,7 +214,40 @@ func tryExportViaCDP(granolaPath, outputDir string, createdAfter *string, overwr
 	fmt.Println("\nAll extraction methods failed.")
 	fmt.Println("Ensure Granola is signed in.")
 	fmt.Println("If it is already open, close it before rerunning to allow CDP remote debugging.")
-	os.Exit(1)
+	return false
+}
+
+func waitForKeyPress() error {
+	stdinInfo, err := os.Stdin.Stat()
+	if err != nil {
+		return fmt.Errorf("inspect stdin: %w", err)
+	}
+	stdoutInfo, err := os.Stdout.Stat()
+	if err != nil {
+		return fmt.Errorf("inspect stdout: %w", err)
+	}
+	if stdinInfo.Mode()&os.ModeCharDevice == 0 || stdoutInfo.Mode()&os.ModeCharDevice == 0 {
+		return nil
+	}
+
+	if runtime.GOOS == "windows" {
+		cmd := exec.Command("cmd", "/c", "pause")
+		cmd.Stdin = os.Stdin
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("wait for key press: %w", err)
+		}
+		return nil
+	}
+
+	fmt.Print("Press Enter to close...")
+	_, err = bufio.NewReader(os.Stdin).ReadString('\n')
+	if err != nil && err != io.EOF {
+		return fmt.Errorf("wait for Enter: %w", err)
+	}
+	fmt.Println()
+	return nil
 }
 
 func computeCreatedAfter(outputDir string, sinceLastExport bool, days int, sinceStr string) *string {
