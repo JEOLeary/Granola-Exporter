@@ -334,6 +334,7 @@ Granola-Exporter uses a **fallback chain** of extraction methods, each tried in 
 File-based credentials + Private API
   → supabase.json.enc (DPAPI on Windows, Keychain on macOS)
   → Windows Credential Manager (Windows)
+  → stored-accounts.json.enc (Windows)
   → supabase.json.enc.bak (encrypted backup)
     → CDP token + Private API (launches Granola with --remote-debugging-port)
 ```
@@ -347,6 +348,7 @@ Reads WorkOS session tokens from Granola's on-disk credential files. Supports th
 | Source | Format | Platform |
 | - | - | - |
 | `supabase.json.enc` | AES-256-GCM (12-byte nonce + ciphertext + 16-byte tag), key from `storage.dek` | All platforms |
+| `stored-accounts.json.enc` | AES-256-GCM account store, key from `storage.dek` | Windows |
 | `supabase.json.enc.bak` | Encrypted backup (same scheme) | Same as above |
 | Windows CredMan | `cross-keychain` format | Windows |
 

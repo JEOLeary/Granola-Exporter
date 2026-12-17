@@ -170,6 +170,37 @@ func ParseCredentialsBytes(b []byte) (*Credentials, error) {
 	return &creds, nil
 }
 
+func ParseStoredAccountsBytes(b []byte) (*Credentials, error) {
+	var stored struct {
+		CurrentUserID string `json:"currentUserId"`
+		AccountsByID  map[string]struct {
+			Tokens Credentials `json:"tokens"`
+		} `json:"accountsById"`
+	}
+	if err := json.Unmarshal(b, &stored); err != nil {
+		return nil, fmt.Errorf("parse stored accounts: %w", err)
+	}
+	if stored.CurrentUserID == "" {
+		return nil, fmt.Errorf("stored accounts has no current user")
+	}
+	account, ok := stored.AccountsByID[stored.CurrentUserID]
+	if !ok {
+		return nil, fmt.Errorf("current user is missing from stored accounts")
+	}
+
+	creds := account.Tokens
+	if creds.AccessToken == "" {
+		return nil, fmt.Errorf("current user has no access token")
+	}
+	if creds.ClientID == "" {
+		creds.ClientID = ExtractClientID(creds.AccessToken)
+	}
+	if creds.ClientID == "" {
+		creds.ClientID = defaultClientID
+	}
+	return &creds, nil
+}
+
 func readWindowsCredMan() (*Credentials, error) {
 	targets := []string{
 		"com.granola.cli",
@@ -350,6 +381,9 @@ func FindCredentials() (*Credentials, error) {
 			if err != nil {
 				return nil, fmt.Errorf("decrypt %s: %w", path, err)
 			}
+			if filepath.Base(path) == "stored-accounts.json.enc" {
+				return ParseStoredAccountsBytes(decrypted)
+			}
 			return ParseCredentialsBytes(decrypted)
 		},
 		readWindowsCredMan,
@@ -381,6 +415,13 @@ func findCredentials(dir string, isWindows bool, readFile func(string) (*Credent
 			return creds, nil
 		}
 		lastErr = err
+	}
+
+	if isWindows {
+		creds, err = readFileCredentials(filepath.Join(dir, "stored-accounts.json.enc"), "stored accounts")
+		if err == nil {
+			return creds, nil
+		}
 	}
 
 	creds, err = readFileCredentials(filepath.Join(dir, "supabase.json.enc.bak"), "encrypted backup")

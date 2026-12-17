@@ -94,6 +94,77 @@ func TestParseCredentialsBytes(t *testing.T) {
 	})
 }
 
+func TestParseStoredAccountsBytes(t *testing.T) {
+	input := map[string]interface{}{
+		"currentUserId": "current-user",
+		"accountsById": map[string]interface{}{
+			"other-user": map[string]interface{}{
+				"tokens": map[string]interface{}{"access_token": "wrong-user-token"},
+			},
+			"current-user": map[string]interface{}{
+				"tokens": map[string]interface{}{
+					"access_token":  "current-access-token",
+					"refresh_token": "current-refresh-token",
+					"expires_in":    3600,
+					"obtained_at":   1234,
+				},
+			},
+		},
+	}
+	b, _ := json.Marshal(input)
+	creds, err := ParseStoredAccountsBytes(b)
+	if err != nil {
+		t.Fatalf("ParseStoredAccountsBytes() error = %v", err)
+	}
+	if creds.AccessToken != "current-access-token" {
+		t.Errorf("AccessToken = %q, want current user's token", creds.AccessToken)
+	}
+	if creds.RefreshToken != "current-refresh-token" {
+		t.Errorf("RefreshToken = %q, want current user's refresh token", creds.RefreshToken)
+	}
+	if creds.ClientID != defaultClientID {
+		t.Errorf("ClientID = %q, want default %q", creds.ClientID, defaultClientID)
+	}
+}
+
+func TestParseStoredAccountsBytesRejectsMissingCurrentAccount(t *testing.T) {
+	b, _ := json.Marshal(map[string]interface{}{
+		"currentUserId": "missing-user",
+		"accountsById": map[string]interface{}{
+			"other-user": map[string]interface{}{
+				"tokens": map[string]interface{}{"access_token": "other-user-token"},
+			},
+		},
+	})
+	if _, err := ParseStoredAccountsBytes(b); err == nil {
+		t.Fatal("ParseStoredAccountsBytes() accepted credentials for a non-current account")
+	}
+}
+
+func TestFindCredentialsUsesStoredAccountsBeforeBackup(t *testing.T) {
+	var readStoredAccounts bool
+	creds, err := findCredentials(t.TempDir(), true, func(path string) (*Credentials, error) {
+		switch filepath.Base(path) {
+		case "stored-accounts.json.enc":
+			readStoredAccounts = true
+			return &Credentials{AccessToken: "stored-account-token"}, nil
+		default:
+			return nil, os.ErrNotExist
+		}
+	}, func() (*Credentials, error) {
+		return nil, os.ErrNotExist
+	})
+	if err != nil {
+		t.Fatalf("findCredentials() error = %v", err)
+	}
+	if !readStoredAccounts {
+		t.Fatal("stored accounts file was not checked")
+	}
+	if creds.AccessToken != "stored-account-token" {
+		t.Errorf("AccessToken = %q, want stored accounts token", creds.AccessToken)
+	}
+}
+
 func TestFindCredentialsPrefersCredentialManagerToBackup(t *testing.T) {
 	var readCredentialManager bool
 	creds, err := findCredentials(t.TempDir(), true, func(path string) (*Credentials, error) {
